@@ -1,0 +1,6 @@
+{
+	fontname:XITSMath-Regular.otf,
+	numeralScale:0.8,	/* reduce normal size of numerals which normally render disproportionately large */
+	scriptScale: 0.72,	/* size of script relative to full sized character */
+	scriptNumeralScale: 0.85	/* further reduction in size of numeric script character */
+}

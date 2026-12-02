@@ -1,0 +1,81 @@
+{
+  \frac: {
+    handler: MathFraction,
+    args: [math, math]
+  },
+  \tfrac: {
+    handler: MathFraction,
+    args: [math, math]
+  },
+  \input: {
+    args: [filename],
+    handler: include
+  },
+  \ref: {
+    handler: CrossRef,
+    args: [identifier]
+  },
+  \left: {
+    handler: MathMisc,
+    args: [delimiter],
+    body: until,
+    until: right,
+    closing: token
+  },
+  \sqrt: {
+    handler: MathRadical,
+    args: [optional-math, math]
+  },
+  \dfrac: {
+    handler: MathFraction,
+    args: [math, math]
+  },
+  \include: {
+    args: [filename],
+    handler: include
+  },
+  \textbf: {
+    args: [math],
+    handler: MathMisc
+  },
+  \textit: {
+    args: [math],
+    handler: MathMisc
+  },
+  \label: {
+    handler: CrossRef,
+    args: [identifier]
+  },
+  \mathbf: {
+    handler: MathMisc,
+    args: [math]
+  },
+  \mathbb: {
+    handler: MathMisc,
+    args: [math]
+  },
+  \mathsf: {
+    handler: MathMisc,
+    args: [math]
+  },
+  \overline: {
+    handler: MathMisc,
+    args: [math]
+  },
+  \binom: {
+    handler: MathFraction,
+    args: [math, math]
+  },
+  \pageref: {
+    handler: CrossRef,
+    args: [identifier]
+  },
+  \quad: {
+    args: [],
+    handler: MathMisc
+  },
+  \qquad: {
+    args: [],
+    handler: MathMisc
+  }
+}
