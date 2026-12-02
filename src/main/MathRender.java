@@ -8,19 +8,19 @@ import dsb.io5.Misc;
 
 public class MathRender {
 	private HashMap commands;
-	private final HashMap<String, Renderer> renderers = new HashMap<>();
+	private final HashMap<String, MathRenderer> renderers = new HashMap<>();
     
     public MathRender() {
-    	Glob.config=Misc.qjsonParse(read("config.qjson"));
-        Glob.font = new MathFont(Glob.config);
-        Glob.symbols = loadSymbols();
+    	RenderGlob.config=Misc.qjsonParse(read("config.qjson"));
+        RenderGlob.font = new MathFont(RenderGlob.config);
+        RenderGlob.symbols = loadSymbols();
         commands = Misc.qjsonParse(read("command-registry.qjson"));
         initCommands();
     }
 
     private void initCommands() {
         renderers.put("MathFraction", new MathFraction(this));
-        renderers.put("MathRadical", new MathRadical());
+        renderers.put("MathRadical", new MathRadical(this));
         renderers.put("MathMisc", new MathMisc());
     }
 
@@ -38,7 +38,7 @@ public class MathRender {
 
     private String read(String filename) {
         try (InputStream in = MathRender.class
-                .getResourceAsStream("/config/" + filename)) {
+                .getResourceAsStream("/mathconfig/" + filename)) {
 
             if (in == null)
                 throw new IllegalArgumentException(
@@ -178,7 +178,7 @@ return 0;
             return command(style);
         
         
-        HashMap entry = (HashMap) Glob.symbols.get(String.valueOf(c));
+        HashMap entry = (HashMap) RenderGlob.symbols.get(String.valueOf(c));
 
         if (entry != null)
             return symbol(entry, style);
@@ -191,7 +191,7 @@ return 0;
         if (isScript)
             style = MathScripts.glyphStyle(cp, style);
 
-        return Glob.font.glyphs(
+        return RenderGlob.font.glyphs(
             new String(Character.toChars(cp)), style);
                 
 
@@ -213,7 +213,7 @@ return 0;
             Number scale = (Number) symbol.get("scale");
 
             if (scale == null)
-                return Glob.font.glyphs(text, style);
+                return RenderGlob.font.glyphs(text, style);
 
             double s = scale.doubleValue();
 
@@ -223,7 +223,7 @@ return 0;
                     style.gap() * s,
                     style.displayStyle());
 
-            MathBox box = Glob.font.glyphs(text, scaled);
+            MathBox box = RenderGlob.font.glyphs(text, scaled);
 
             double dy = -style.fontSize() * 0.25 * (1 - s);
 
@@ -238,7 +238,7 @@ return 0;
         String text = (String) symbol.get("text");
 
         if (text != null)
-            return Glob.font.glyphs(text, style);
+            return RenderGlob.font.glyphs(text, style);
 
         throw new IllegalArgumentException(
                 "Cannot render symbol: " + symbol);
@@ -249,7 +249,7 @@ return 0;
         HashMap entry = (HashMap) commands.get(name);
         if (entry != null) {
             String handler = (String) entry.get("handler");
-            Renderer renderer = renderers.get(handler);
+            MathRenderer renderer = renderers.get(handler);
             if (renderer == null)
                 throw new IllegalArgumentException("Unknown handler: " + handler);
             Object[] args = collectArgs(name, entry);
@@ -258,7 +258,7 @@ return 0;
             return box;
         }
 
-        HashMap symbol = (HashMap) Glob.symbols.get(name);
+        HashMap symbol = (HashMap) RenderGlob.symbols.get(name);
 
         if (symbol == null)
             throw new IllegalArgumentException(
@@ -554,5 +554,8 @@ return 0;
             isScript = savedIsScript;
         }
     }
-    
+    public boolean isKnownCommand(String name) {
+        return commands.containsKey(name)
+            || RenderGlob.symbols.containsKey(name);
+    }
 }

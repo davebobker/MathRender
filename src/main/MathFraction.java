@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** Layout only: a fraction has two child boxes and one rule. */
-public final class MathFraction extends Renderer{
+public final class MathFraction extends MathRenderer{
 	private MathRender mathrender;
     public MathFraction(MathRender mathrender) {this.mathrender=mathrender; }
     

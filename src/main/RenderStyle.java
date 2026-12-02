@@ -17,6 +17,10 @@ public record RenderStyle(double fontSize, double ruleThickness, double gap,
     public static RenderStyle normal() { return text(); }
     
     public RenderStyle script() {
-        return new RenderStyle(fontSize * (double)Glob.config.get("scriptNumeralScale"), ruleThickness * .8, gap * .8, false);
+        return new RenderStyle(
+            fontSize * (double) RenderGlob.config.get("scriptScale"),
+            ruleThickness * .8,
+            gap * .8,
+            false);
     }
 }

@@ -2,7 +2,7 @@ package main;
 
 import java.util.HashMap;
 
-public class Glob {
+public class RenderGlob {
 
     static  MathFont font;
     static  HashMap symbols;

@@ -39,7 +39,7 @@ public final class MathFont {
     	
     	try {
     	this.config=config;
-    	fontPath="/config/"+config.get("fontname");
+    	fontPath="/mathconfig/"+config.get("fontname");
         if(fontPath==null)throw new IllegalStateException("Font not found: "+fontPath); 
     	try (InputStream fontIn = MathFont.class.getResourceAsStream(fontPath)) {
             if (fontIn == null)

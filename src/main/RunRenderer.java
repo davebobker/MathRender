@@ -9,7 +9,23 @@ public class RunRenderer {
 
         MathRender renderer = new MathRender();
         
-        String[] tests = {
+        
+        String[] tests3 = {
+        	    "\\sqrt{x}",
+        	    "\\sqrt{a+b}",
+        	    "\\sqrt[3]{x}",
+        	    "\\sqrt[12]{x}",
+        	    "\\sqrt[123]{x}",
+        	    "\\sqrt[n]{x}",
+        	    "\\sqrt[n+1]{x}",
+        	    "\\sqrt{\\frac{a}{b}}",
+        	    "\\frac{1}{\\sqrt{x}}",
+        	    "\\sqrt{1+\\sqrt{x}}",
+        	    "x^{\\sqrt{2}}",
+        	    "x+\\sqrt{a}+\\sqrt{3}=y"
+        	};
+        
+        String[] tests111 = {
         	    "\\frac{1}{2}",
         	    "\\frac{a+b}{c+d}",
         	    " x + \\frac{a}{b} + \\frac{3}{4}",
@@ -21,13 +37,21 @@ public class RunRenderer {
         	    "\\tfrac{a+b}{c+d}",
         	    "x^{\\frac{1}{2}}"
         	};
+        /*
+         * est 2: $x^2$
+
+Test 3: $x^\frac{a}{b}$ end.
+
+Test 4: $x^n$ end.
+
+Test 5: $x^\sqrt{b}$ end.
+         */
         
-        
-        String[] tests00 = {
+        String[] tests = {
         	    "x^2",
-        	    "x_1",
-        	    "x_1^2",
-        	    "x^2_1",
+        	    "x^{\\frac{a}{b}}",
+        	    "x^n",
+        	    "x^{\\sqrt{b}}",
         	    "x^{12}",
         	    "x^{a+b}",
         	    "x^{a^2}",
@@ -39,11 +63,11 @@ public class RunRenderer {
         
         StringBuilder html = new StringBuilder(
                 "<html><body>");
-        
+        int num=1;
         for (String test : tests) {
             String svg = renderer.render(test);
 
-            html.append("<p>")
+            html.append("<p><b>"+num++ +"</b>.&nbsp;")
                 .append(test)
                 .append(": ")
                 .append(svg)

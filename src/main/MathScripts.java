@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Attaches TeX-style superscripts and subscripts to a mathematical atom. */
-public final class MathScripts extends Renderer {
+public final class MathScripts extends MathRenderer {
     public MathScripts() { }
     public MathBox exec(String command, Object[]args, RenderStyle style) {
     	return null;
@@ -12,8 +12,17 @@ public final class MathScripts extends Renderer {
     public static MathBox layout(MathBox base, MathBox sup,
                                  MathBox sub, RenderStyle style) {
         double em = style.fontSize();
-        double scriptX = base.width() + em * .06;
+        double scriptX = base.width();
         double up = Math.max(em * .40, base.height() * .75);
+        
+
+
+        if (sup != null)
+            up += sup.depth()*0.5;
+        
+        
+        
+        
         double down = Math.max(em * .20, base.depth() + em * .12);
 
         if (sup != null && sub != null) {
@@ -53,7 +62,7 @@ public final class MathScripts extends Renderer {
             return style;
 
         return new RenderStyle(
-            style.fontSize() * (double)Glob.config.get("scriptScale"),
+            style.fontSize() * (double) RenderGlob.config.get("scriptNumeralScale"),
             style.ruleThickness(),
             style.gap(),
             style.displayStyle());

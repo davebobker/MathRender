@@ -6,17 +6,53 @@ import java.util.List;
 import java.util.Locale;
 
 /** Radical assembled from the five filled shapes exported from PowerPoint. */
-public final class MathRadical extends Renderer{
-    public MathRadical() { }
-    public MathBox exec(String command, Object[]args, RenderStyle style) {
-    	return null;
+public final class MathRadical extends MathRenderer{
+	private MathRender mathrender;
+    public MathRadical(MathRender mathrender) {this.mathrender=mathrender; }
+
+    
+    @Override
+    public MathBox exec(String command, Object[] args, RenderStyle style) {
+
+        MathBox body = mathrender.renderBox((String) args[1], style);
+
+        MathBox index = null;
+        double lastCharWidth = 0;
+
+        if (args[0] != null) {
+            String text = ((String) args[0]).strip();
+            RenderStyle indexStyle = style.script().script().script();
+
+            index = mathrender.renderBox(text, indexStyle);
+
+            if (!index.children().isEmpty()) {
+                lastCharWidth = index.children()
+                        .get(index.children().size() - 1)
+                        .box().width();
+            }
+        }
+
+        return layout(body, index, style, lastCharWidth);
     }
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static MathBox layout(MathBox body, MathBox index,
             RenderStyle s, double lastCharWidth){
         double h = Math.max(body.height() + s.gap() + s.ruleThickness(),
-                            s.fontSize() * .9);
+                            s.fontSize() * .75);
         double d = Math.max(body.depth(), s.fontSize() * .12);
-        double foot = d * .5;
+        double foot = d ;
         double pad = s.fontSize() * .10;
 
         // Fixed scale determines stroke thickness and horizontal geometry.
@@ -41,9 +77,13 @@ public final class MathRadical extends Renderer{
 
         // Lower hook: original geometry, shifted down when extended.
         polygon(svg, ox, oy, scale, extension, new double[]{
-            91.30,376.915, 177.2372,334.99704,
-            382.2764,755.3756, 296.33,797.30
-        });
+        	    130,555,
+        	    220,510,
+        	    383,800,
+        	    322,895,
+        	    200,555,
+        	    145,582
+        	});
 
         // Rising stroke: upper end fixed, lower end extended.
         // Its horizontal thickness remains unchanged.
@@ -69,17 +109,17 @@ public final class MathRadical extends Renderer{
         });
 
         // Projecting serif: fixed shape, shifted down.
-        polygon(svg, ox, oy, scale, extension, new double[]{
+ /*       polygon(svg, ox, oy, scale, extension, new double[]{
             0.03,416.658, 166.26,346.095,
             182.56,384.488, 16.33,455.05
         });
-
+*/
         List<MathBox.Child> kids = new ArrayList<>();
         kids.add(new MathBox.Child(body, bodyX, 0));
 
         if (index != null)
             kids.add(new MathBox.Child(index,
-            		ox + 240 * scale+ lastCharWidth - index.width(), -h * .67));
+            		ox + 170 * scale+ lastCharWidth - index.width(), -h * .67));
         
         
 
