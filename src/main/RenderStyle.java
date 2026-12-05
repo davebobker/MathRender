@@ -3,7 +3,7 @@ package main;
  * Immutable typographical parameters, in SVG user units.
  * Display and text style share a font size. A fraction in display style
  * keeps that size for its numerator and denominator; a fraction in text
- * style, or any smaller style, uses {@link #script()}.
+ * style, or any smaller style, uses script style.
  */
 public record RenderStyle(double fontSize, double ruleThickness, double gap,
                           boolean displayStyle) {
@@ -16,9 +16,9 @@ public record RenderStyle(double fontSize, double ruleThickness, double gap,
   
     public static RenderStyle normal() { return text(); }
     
-    public RenderStyle script() {
+    public RenderStyle script(double scale) {
         return new RenderStyle(
-            fontSize * (double) RenderGlob.config.get("scriptScale"),
+            fontSize * scale,
             ruleThickness * .8,
             gap * .8,
             false);

@@ -1,72 +1,125 @@
 package main;
 
-import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
-import dsb.io5.Misc;
-
 
 public class MathRender {
-	private HashMap commands;
-	private final HashMap<String, MathRenderer> renderers = new HashMap<>();
-    
-    public MathRender() {
-    	RenderGlob.config=Misc.qjsonParse(read("config.qjson"));
-        RenderGlob.font = new MathFont(RenderGlob.config);
-        RenderGlob.symbols = loadSymbols();
-        commands = Misc.qjsonParse(read("command-registry.qjson"));
+    public boolean DEBUG = false;
+    private final HashMap commandIndex, symbols, alphabets;
+    private final MathText text;
+    String alphabet = "default";
+    private final HashMap<String, MathRenderer> renderers = new HashMap<>();
+
+    public MathRender(HashMap glob) {
+        this.commandIndex = (HashMap) glob.get("commandIndex");
+        this.symbols = (HashMap) glob.get("symbols");
+        this.alphabets = (HashMap) glob.get("alphabets");
+        this.text = new MathText(glob);
+        text.owner = this;
         initCommands();
+    }
+
+    MathText text() { return text; }
+
+    double parameter(String key, double fallback) {
+        return text.parameter(text.fontName(alphabet), key, fallback);
+    }
+
+    RenderStyle script(RenderStyle style) {
+        return style.script(parameter("scriptScale", .72));
     }
 
     private void initCommands() {
         renderers.put("MathFraction", new MathFraction(this));
         renderers.put("MathRadical", new MathRadical(this));
-        renderers.put("MathMisc", new MathMisc());
+        renderers.put("MathMisc", new MathMisc(this));
+        renderers.put("MathText", text);
+        renderers.put("MathAlign", new MathAlign(this));
+        renderers.put("MathMatrix", new MathMatrix(this));
     }
 
-    private HashMap loadSymbols() {
-        HashMap map = Misc.qjsonParse(
-                read("math-symbols.qjson"));
-
-        map.putAll(Misc.qjsonParse(
-                read("supplementary-symbols.qjson")));
-
-        System.out.println("Symbols loaded: " + map.size());
-
-        return map;
-    }
-
-    private String read(String filename) {
-        try (InputStream in = MathRender.class
-                .getResourceAsStream("/mathconfig/" + filename)) {
-
-            if (in == null)
-                throw new IllegalArgumentException(
-                        "Resource not found: " + filename);
-
-            return new String(in.readAllBytes(),
-                    StandardCharsets.UTF_8);
-
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-    
-    
-    
     private String expression;
     private int pos;
     private String atomType;
     private boolean isScript;
+    private boolean operatorLimits;
+    private boolean integral;
 
     public String render(String expression) {
+        return render(expression, RenderStyle.text());
+    }
+
+    public String render(String expression, RenderStyle style) {
         this.expression = expression;
+        text.setOuterStyle(style);
         pos = 0;
-        isScript=false;
-        return SvgWriter.write(scan(RenderStyle.text()));
+        isScript = false;
+        alphabet = "default";
+        atomType = null;
+        operatorLimits = false;
+        integral = false;
+        return SvgWriter.write(scan(style), DEBUG);
+    }
+
+    /** Render a complete mathematical environment supplied by the document scanner. */
+    public String renderEnvironment(String name, String body) {
+        String command = name.startsWith("\\") ? name : "\\" + name;
+        Map index = commandIndex;
+        Object found = index == null ? null : index.get(command);
+        if (!(found instanceof Map entry))
+            throw new IllegalArgumentException("Unknown math environment: " + name);
+        if (entry.get("math") instanceof Map math) entry = math;
+        MathRenderer renderer = renderers.get(entry.get("handler"));
+        if (renderer == null || !isEnvironmentBody(entry.get("body")))
+            throw new IllegalArgumentException("Unknown math environment handler: " + name);
+        RenderStyle style = RenderStyle.display();
+        text.setOuterStyle(style);
+        alphabet = "default";
+        isScript = false;
+        atomType = null;
+        operatorLimits = false;
+        integral = false;
+        return SvgWriter.write(renderer.exec(command, new Object[]{body}, style), DEBUG);
+    }
+
+    // Each scan operates on one complete math list. Find generalized fractions
+    // before rendering either operand, so both receive the correct child style.
+    private MathBox infixFraction(RenderStyle style) {
+        int start = pos;
+        String op = null, numerator = null, denominator = null, left = null, right = null;
+        int rightStart = -1, pairs = 0;
+        try {
+            while (pos < expression.length()) {
+                char c = expression.charAt(pos);
+                if (c == '{') { readGroup('{', '}'); continue; }
+                if (c == '%') { skipSpace(); continue; }
+                if (c != '\\') { pos++; continue; }
+                int at = pos;
+                String name = readCommand();
+                if (name.equals("\\begin")) { readEnvironment(readEnvironmentName()); continue; }
+                if (name.equals("\\left")) { pairs++; readToken(false); continue; }
+                if (name.equals("\\right")) { pairs--; readToken(false); continue; }
+                if (pairs != 0 || !Set.of("\\over", "\\atop", "\\choose", "\\atopwithdelims").contains(name)) continue;
+                if (op != null) throw new IllegalArgumentException("Multiple infix fractions in one math group");
+                HashMap index = commandIndex;
+                Object row = index == null ? null : index.get(name);
+                if (!(row instanceof Map entry) || !"MathFraction".equals(entry.get("handler")))
+                    throw new IllegalArgumentException("Missing infix fraction registry entry: " + name);
+                op = name;
+                numerator = expression.substring(start, at);
+                if (name.equals("\\atopwithdelims")) { left = readToken(false); right = readToken(false); }
+                rightStart = pos;
+            }
+            if (op == null) return null;
+            denominator = expression.substring(rightStart, pos);
+            return renderers.get("MathFraction").exec(op, new Object[]{numerator, denominator, left, right}, style);
+        } finally { pos = start; }
     }
 
     private MathBox scan(RenderStyle style) {
+        double axis = text.mathConstant("axisHeight", style, .25);
+        MathBox fraction = infixFraction(style);
+        if (fraction != null) { pos = expression.length(); atomType = "ORD"; return rebase(fraction, axis); }
+
         ArrayList<MathBox.Child> children = new ArrayList<>();
 
         double width = 0;
@@ -88,7 +141,30 @@ public class MathRender {
                 break;
             }
 
+            if (c == '\\') {
+                int saved = pos;
+                String directive = readCommand();
+                if (directive.equals("\\displaystyle") || directive.equals("\\textstyle")) {
+                    style = new RenderStyle(style.fontSize(), style.ruleThickness(), style.gap(), directive.equals("\\displaystyle"));
+                    continue;
+                }
+                pos = saved;
+            }
+            operatorLimits = false;
+            integral = false;
             MathBox box = atom(style);
+            boolean limits = "OP".equals(atomType) && operatorLimits && style.displayStyle();
+            skipSpace();
+            if ("OP".equals(atomType) && pos < expression.length() && expression.charAt(pos) == '\\') {
+                int saved = pos;
+                String modifier = readCommand();
+                switch (modifier) {
+                    case "\\limits" -> limits = true;
+                    case "\\nolimits" -> limits = false;
+                    case "\\displaylimits" -> limits = style.displayStyle();
+                    default -> pos = saved;
+                }
+            }
             
             /** lookahead search for a script **/
 
@@ -102,15 +178,9 @@ public class MathRender {
 
             	    boolean previous = isScript;
             	    isScript = true;
-            	    box = scripts(box, style);
+            	    box = scripts(box, style, limits);
             	    isScript = previous;
             }
-            
-            
-            
-            
-            
-            
 
             if ("BIN".equals(atomType) &&
                 (previousType == null ||
@@ -122,16 +192,17 @@ public class MathRender {
 
             width += spacing(previousType, atomType, style);
 
-            children.add(new MathBox.Child(box, width, 0));
+            double dy = box.axis() - axis;
+            children.add(new MathBox.Child(box, width, dy));
 
             width += box.width();
-            height = Math.max(height, box.height());
-            depth = Math.max(depth, box.depth());
+            height = Math.max(height, box.height()-dy);
+            depth = Math.max(depth, box.depth()+dy);
 
             previousType = atomType;
         }
 
-        return new MathBox(width, height, depth,
+        return new MathBox(width, height, depth, axis,
                            children, List.of());
     }
     
@@ -162,58 +233,69 @@ return 3 * unit;
 
 return 0;
 }
-    
-    
-    
+
     private MathBox atom(RenderStyle style) {
         char c = expression.charAt(pos++);
 
         if (c == '{') {
-            MathBox box = scan(style);
+            pos--;
+            MathBox box = renderBox(readGroup('{', '}'), style);
             atomType = "ORD";
             return box;
         }
 
         if (c == '\\')
             return command(style);
-        
-        
-        HashMap entry = (HashMap) RenderGlob.symbols.get(String.valueOf(c));
+
+        HashMap entry = symbols == null ? null : (HashMap) symbols.get(String.valueOf(c));
 
         if (entry != null)
             return symbol(entry, style);
 
         atomType = classify(c);
 
-        int cp = c == '-' ? 0x2212 : italic(c);
+        int cp = c == '-' ? 0x2212 : c;
+        if (Character.isHighSurrogate(c) && pos < expression.length()
+                && Character.isLowSurrogate(expression.charAt(pos)))
+            cp = Character.toCodePoint(c, expression.charAt(pos++));
+        cp = text.map(cp, alphabet);
 
-        
         if (isScript)
-            style = MathScripts.glyphStyle(cp, style);
+            style = MathScripts.glyphStyle(cp, style, parameter("scriptNumeralScale", 1));
 
-        return RenderGlob.font.glyphs(
-            new String(Character.toChars(cp)), style);
-                
+        return text.glyphs(new String(Character.toChars(cp)), style, alphabet);
 
     }
     private MathBox symbol(HashMap symbol, RenderStyle style) {
 
         atomType = (String) symbol.getOrDefault("atom", "ORD");
 
+        Number space = (Number) symbol.get("space");
+        if (space != null)
+            return new MathBox(space.doubleValue() * style.fontSize(),
+                    0, 0, text.mathConstant("axisHeight", style, .25), List.of(), List.of());
+
         Number unicode = (Number) symbol.get("unicode");
 
         if (unicode != null) {
 
-            int cp = unicode.intValue();
+            int cp = this.text.map(unicode.intValue(), alphabet);
+            if ("OP".equals(atomType)) {
+                // Integral operators default to side scripts; registry can override.
+                integral = cp >= 0x222B && cp <= 0x2233 || cp >= 0x2A0B && cp <= 0x2A1C;
+                operatorLimits = !integral;
+                if (symbol.get("limits") instanceof Number n) operatorLimits = n.intValue() != 0;
+                if (style.displayStyle()) return this.text.displayOperator(cp, style);
+            }
             String text = new String(Character.toChars(cp));
 
             if (isScript)
-                style = MathScripts.glyphStyle(cp, style);
+                style = MathScripts.glyphStyle(cp, style, parameter("scriptNumeralScale", 1));
 
             Number scale = (Number) symbol.get("scale");
 
             if (scale == null)
-                return RenderGlob.font.glyphs(text, style);
+                return this.text.glyphs(text, style, alphabet);
 
             double s = scale.doubleValue();
 
@@ -223,22 +305,27 @@ return 0;
                     style.gap() * s,
                     style.displayStyle());
 
-            MathBox box = RenderGlob.font.glyphs(text, scaled);
+            MathBox box = this.text.glyphs(text, scaled, alphabet);
 
-            double dy = -style.fontSize() * 0.25 * (1 - s);
+            double axis = this.text.mathConstant("axisHeight", style, .25);
+            double dy = box.axis() - axis;
 
             return new MathBox(
                     box.width(),
                     Math.max(0, box.height() - dy),
-                    Math.max(0, box.depth() + dy),
+                    Math.max(0, box.depth() + dy), axis,
                     List.of(new MathBox.Child(box, 0, dy)),
                     List.of());
         }
 
         String text = (String) symbol.get("text");
 
-        if (text != null)
-            return RenderGlob.font.glyphs(text, style);
+        if (text != null) {
+            atomType = "OP";
+            operatorLimits = Set.of("lim", "lim sup", "lim inf", "max", "min", "sup", "inf", "det", "gcd", "Pr").contains(text);
+            if (symbol.get("limits") instanceof Number n) operatorLimits = n.intValue() != 0;
+            return this.text.glyphs(text, style, "default");
+        }
 
         throw new IllegalArgumentException(
                 "Cannot render symbol: " + symbol);
@@ -246,74 +333,52 @@ return 0;
     private MathBox command(RenderStyle style) {
         pos--; // atom() has already consumed the backslash
         String name = readCommand();
-        HashMap entry = (HashMap) commands.get(name);
-        if (entry != null) {
+        boolean environment = name.equals("\\begin");
+        if (environment) name = "\\" + readEnvironmentName();
+        HashMap commands = commandIndex;
+        HashMap entry = commands == null ? null : (HashMap) commands.get(name);
+        if (entry != null && ("MACRO".equals(String.valueOf(entry.get("type")))
+                || "TODO".equals(String.valueOf(entry.get("type")))))
+            throw new IllegalArgumentException("Unknown command: " + name);
+        if (entry == null && alphabets != null && alphabets.containsKey(name)) {
+            String arg = readToken(true);
+            String saved = alphabet;
+            try {
+                alphabet = name;
+                MathBox box = renderBox(arg, style);
+                atomType = "ORD";
+                return box;
+            } finally { alphabet = saved; }
+        }
+        if (entry != null && entry.get("math") instanceof HashMap)
+            entry = (HashMap) entry.get("math");
+
+        HashMap symbol = entry == null && symbols != null ? (HashMap) symbols.get(name) : null;
+        if (symbol != null && symbol.get("space") instanceof Number)
+            return symbol(symbol, style);
+
+        if (environment && (entry == null || !isEnvironmentBody(entry.get("body"))))
+            throw new IllegalArgumentException("Unknown math environment: " + name);
+        if (entry != null && entry.get("handler") != null) {
             String handler = (String) entry.get("handler");
             MathRenderer renderer = renderers.get(handler);
             if (renderer == null)
                 throw new IllegalArgumentException("Unknown handler: " + handler);
-            Object[] args = collectArgs(name, entry);
+            Object[] args = collectArgs(name, entry, environment);
             MathBox box = renderer.exec(name, args, style);
             atomType = (String) entry.getOrDefault("atom", "ORD");
             return box;
         }
 
-        HashMap symbol = (HashMap) RenderGlob.symbols.get(name);
-
         if (symbol == null)
             throw new IllegalArgumentException(
                     "Unknown command: " + name);
-        
+
         return symbol(symbol, style);
-        
-        
-   /*     
-        atomType = (String) symbol.getOrDefault("atom", "ORD");
-        
-        Number unicode = (Number) symbol.get("unicode");
 
-        if (unicode != null) {
-            String text = new String(
-                    Character.toChars(unicode.intValue()));
-
-            Number scale = (Number) symbol.get("scale");
-
-            if (scale == null)
-                return Glob.font.glyphs(text, style);
-
-            double s = scale.doubleValue();
-
-            RenderStyle scaled = new RenderStyle(
-                    style.fontSize() * s,
-                    style.ruleThickness() * s,
-                    style.gap() * s,
-                    style.displayStyle());
-
-            MathBox box = Glob.font.glyphs(text, scaled);
-
-            double dy = -style.fontSize() * 0.25 * (1 - s);
-
-            return new MathBox(
-                    box.width(),
-                    Math.max(0, box.height() - dy),
-                    Math.max(0, box.depth() + dy),
-                    List.of(new MathBox.Child(box, 0, dy)),
-                    List.of());
-        }
-
-        String text = (String) symbol.get("text");
-
-        if (text != null)
-            return Glob.font.glyphs(text, style);
-
-        throw new IllegalArgumentException(
-                "Cannot render command: " + name);
-                
-                
-  */
     }
 
-    private Object[] collectArgs(String name, HashMap entry) {
+    private Object[] collectArgs(String name, HashMap entry, boolean environment) {
         ArrayList<Object> args = new ArrayList<>();
         if (entry.get("args") instanceof List kinds) {
             for (Object kind : kinds) {
@@ -341,7 +406,9 @@ return 0;
                 }
             }
         }
-        if (entry.get("body") != null) {
+        if (environment) {
+            args.add(readEnvironment(name.substring(1)));
+        } else if (entry.get("body") != null) {
             if (!"until".equals(entry.get("body")) || !(entry.get("until") instanceof String end))
                 throw new IllegalArgumentException("Unsupported body specification: " + name);
             args.add(readBody(name, end.startsWith("\\") ? end : "\\" + end));
@@ -351,6 +418,36 @@ return 0;
                 throw new IllegalArgumentException("Unsupported closing argument: " + name);
         }
         return args.toArray();
+    }
+
+    private static boolean isEnvironmentBody(Object body) {
+        return "math".equals(body) || "environment".equals(body);
+    }
+
+    private String readEnvironmentName() {
+        skipSpace();
+        return readGroup('{', '}').trim();
+    }
+
+    private String readEnvironment(String name) {
+        Deque<String> stack = new ArrayDeque<>();
+        stack.push(name);
+        int start = pos;
+        while (pos < expression.length()) {
+            char c = expression.charAt(pos);
+            if (c == '%') { skipSpace(); continue; }
+            if (c != '\\') { pos++; continue; }
+            int at = pos;
+            String token = readCommand();
+            if (token.equals("\\begin")) stack.push(readEnvironmentName());
+            else if (token.equals("\\end")) {
+                String end = readEnvironmentName();
+                if (!stack.pop().equals(end))
+                    throw new IllegalArgumentException("Mismatched environment: " + end);
+                if (stack.isEmpty()) return expression.substring(start, at);
+            }
+        }
+        throw new IllegalArgumentException("Unclosed environment: " + name);
     }
 
     private void skipSpace() {
@@ -441,40 +538,14 @@ return 0;
         throw new IllegalArgumentException("Missing " + close);
     }
 
-    private MathBox row(ArrayList<MathBox> boxes) {
-        ArrayList<MathBox.Child> children = new ArrayList<>();
-
-        double width = 0;
-        double height = 0;
-        double depth = 0;
-
-        for (MathBox box : boxes) {
-            children.add(new MathBox.Child(box, width, 0));
-
-            width += box.width();
-            height = Math.max(height, box.height());
-            depth = Math.max(depth, box.depth());
-        }
-
-        return new MathBox(width, height, depth,
-                children, List.of());
+    private MathBox rebase(MathBox box, double axis) {
+        double dy = box.axis() - axis;
+        if (dy == 0) return box;
+        return new MathBox(box.width(), Math.max(0, box.height()-dy),
+                Math.max(0, box.depth()+dy), axis,
+                List.of(new MathBox.Child(box,0,dy)), List.of());
     }
-    
-    
-    
-    private int italic(int cp) {
-        if (cp == 'h')
-            return 0x210E;
 
-        if (cp >= 'a' && cp <= 'z')
-            return 0x1D44E + cp - 'a';
-
-        if (cp >= 'A' && cp <= 'Z')
-            return 0x1D434 + cp - 'A';
-
-        return cp;
-    }
-    
     private String classify(char c) {
         if (Character.isLetter(c))
             return "ALPHA";
@@ -488,15 +559,14 @@ return 0;
             default -> "ORD";
         };
     }
-    
-    
-    
-    private MathBox scripts(MathBox base, RenderStyle style) {
+
+    private MathBox scripts(MathBox base, RenderStyle style, boolean limits) {
 
         MathBox sup = null;
         MathBox sub = null;
 
         String baseType = atomType;
+        boolean baseIntegral = integral;
 
         while (pos < expression.length()) {
 
@@ -520,9 +590,9 @@ return 0;
                 throw new IllegalArgumentException("Missing script");
 
             if (c == '^')
-                sup = atom(style.script());
+                sup = atom(script(style));
             else
-                sub = atom(style.script());
+                sub = atom(script(style));
         }
 
         atomType = baseType;
@@ -530,7 +600,7 @@ return 0;
         if (sup == null && sub == null)
             return base;
 
-        return MathScripts.layout(base, sup, sub, style);
+        return limits ? MathScripts.limits(base, sup, sub, style, text) : MathScripts.layout(base, sup, sub, style, this, baseIntegral);
     }
     
     public MathBox renderBox(String expression, RenderStyle style) {
@@ -539,6 +609,8 @@ return 0;
         int savedPos = pos;
         String savedAtomType = atomType;
         boolean savedIsScript = isScript;
+        boolean savedLimits = operatorLimits;
+        boolean savedIntegral = integral;
 
         try {
             this.expression = expression;
@@ -552,10 +624,25 @@ return 0;
             pos = savedPos;
             atomType = savedAtomType;
             isScript = savedIsScript;
+            operatorLimits = savedLimits;
+            integral = savedIntegral;
         }
     }
     public boolean isKnownCommand(String name) {
-        return commands.containsKey(name)
-            || RenderGlob.symbols.containsKey(name);
+        if (Set.of("\\displaystyle", "\\textstyle", "\\limits", "\\nolimits", "\\displaylimits").contains(name))
+            return true;
+        HashMap commands = commandIndex;
+        Object found = commands == null ? null : commands.get(name);
+        if (found instanceof HashMap entry) {
+            if (entry.get("math") instanceof HashMap math) entry = math;
+            String type = String.valueOf(entry.get("type"));
+            if ("MACRO".equals(type) || "TODO".equals(type)) return false;
+            Object handler = entry.get("handler");
+            if (handler instanceof String text && !text.isBlank() && renderers.containsKey(text))
+                return true;
+            return "SYMBOL".equals(type) || entry.get("unicode") != null || entry.get("text") != null;
+        }
+        if (symbols != null && symbols.containsKey(name)) return true;
+        return alphabets != null && alphabets.containsKey(name);
     }
 }

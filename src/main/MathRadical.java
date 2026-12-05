@@ -21,8 +21,9 @@ public final class MathRadical extends MathRenderer{
 
         if (args[0] != null) {
             String text = ((String) args[0]).strip();
-            RenderStyle indexStyle = style.script().script().script();
+            RenderStyle indexStyle = mathrender.script(mathrender.script(mathrender.script(style)));
 
+            indexStyle = new RenderStyle(indexStyle.fontSize()*mathrender.parameter("radicalIndexScale",1), indexStyle.ruleThickness(), indexStyle.gap(), false);
             index = mathrender.renderBox(text, indexStyle);
 
             if (!index.children().isEmpty()) {
@@ -32,7 +33,7 @@ public final class MathRadical extends MathRenderer{
             }
         }
 
-        return layout(body, index, style, lastCharWidth);
+        return layout(body, index, style, lastCharWidth, mathrender);
     }
     
     
@@ -48,8 +49,10 @@ public final class MathRadical extends MathRenderer{
     
     
     public static MathBox layout(MathBox body, MathBox index,
-            RenderStyle s, double lastCharWidth){
-        double h = Math.max(body.height() + s.gap() + s.ruleThickness(),
+            RenderStyle s, double lastCharWidth, MathRender render){
+        double gap = s.gap()*render.parameter("radicalGapScale",1);
+        double rule = render.parameter("radicalRuleScale",1);
+        double h = Math.max(body.height() + gap + s.ruleThickness()*rule,
                             s.fontSize() * .75);
         double d = Math.max(body.depth(), s.fontSize() * .12);
         double foot = d ;
@@ -62,13 +65,15 @@ public final class MathRadical extends MathRenderer{
                           + s.fontSize() * .06;
         
         double scale = baseHeight / 930.01;
+        h = Math.max(h, body.height() + gap + (2 + 40*rule)*scale);
         double extension = h + foot - 930.01 * scale;
 
         double ix = index == null ? 0 : index.width() * .65;
         double ox = ix;
         double oy = -h;
 
-        double bodyX = ox + 610 * scale;
+        double bodyX = ox + 610 * scale + s.fontSize()*render.parameter("radicalContentX",0);
+        double barX = 564*scale - s.fontSize()*render.parameter("radicalBarOverlap",0);
         double right = Math.max(1149 * scale,
                                 bodyX - ox + body.width() + pad);
         double width = ox + right;
@@ -97,10 +102,10 @@ public final class MathRadical extends MathRenderer{
         // Overbar: fixed thickness, variable length.
         svg.append(String.format(Locale.ROOT,
             "<rect x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" fill=\"currentColor\"/>",
-            ox + 564 * scale,
+            ox + barX,
             oy + 2 * scale,
-            right - 564 * scale,
-            40 * scale));
+            right - barX,
+            40 * scale * rule));
 
         // Lower V closure: fixed shape, shifted down.
         polygon(svg, ox, oy, scale, extension, new double[]{
@@ -119,15 +124,21 @@ public final class MathRadical extends MathRenderer{
 
         if (index != null)
             kids.add(new MathBox.Child(index,
-            		ox + 170 * scale+ lastCharWidth - index.width(), -h * .67));
+                ox + 170 * scale + lastCharWidth - index.width() + s.fontSize()*render.parameter("radicalIndexX",0),
+                -h*.67 + s.fontSize()*render.parameter("radicalIndexY",0)));
         
         
 
-        double actualHeight = index == null
-                ? h : Math.max(h, h * .73 + index.height());
-
-        return new MathBox(width, actualHeight, d,
-                kids, List.of(new MathBox.Ink(svg.toString())));
+        double actualHeight = h, actualDepth = Math.max(d, -h+(2+40*rule)*scale), left = Math.min(0, ox+barX);
+        for (MathBox.Child child : kids) {
+            left = Math.min(left, child.x());
+            width = Math.max(width, child.x()+child.box().width());
+            actualHeight = Math.max(actualHeight, child.box().height()-child.y());
+            actualDepth = Math.max(actualDepth, child.box().depth()+child.y());
+        }
+        MathBox box = new MathBox(width, actualHeight, actualDepth, body.axis(), kids, List.of(new MathBox.Ink(svg.toString())));
+        return left == 0 ? box : new MathBox(width-left, actualHeight, actualDepth, body.axis(),
+                List.of(new MathBox.Child(box,-left,0)), List.of());
     }
 
     private static void polygon(StringBuilder svg,
