@@ -191,8 +191,12 @@ public final class MathFont {
             }
         }
         double advance = gv.getGlyphPosition(gv.getNumGlyphs()).getX();
-        return new MathBox(advance, Math.max(0, -bounds.getMinY()), Math.max(0, bounds.getMaxY()),
-                List.of(), List.of(new MathBox.Ink("<path d=\"" + path(outline) + "\" fill=\"currentColor\"/>")));
+        var inkBounds = outline.getBounds2D();
+        boolean drawn = inkBounds.getWidth() > 0 || inkBounds.getHeight() > 0;
+        return new MathBox(advance, Math.max(0, -bounds.getMinY()), Math.max(0, bounds.getMaxY()), 0,
+                List.of(), List.of(new MathBox.Ink("<path d=\"" + path(outline) + "\" fill=\"currentColor\"/>")),
+                drawn ? inkBounds.getMinX() : Double.NaN, drawn ? inkBounds.getMaxX() : Double.NaN,
+                -1, null);
     }
 
     /**
@@ -212,9 +216,10 @@ public final class MathFont {
                 .createTransformedShape(outline);
         var placed = moved.getBounds2D();
         return new MathBox(placed.getWidth(),
-                Math.max(0, -placed.getMinY()), Math.max(0, placed.getMaxY()),
+                Math.max(0, -placed.getMinY()), Math.max(0, placed.getMaxY()), 0,
                 List.of(), List.of(new MathBox.Ink(
-                        "<path d=\"" + path(moved) + "\" fill=\"currentColor\"/>")));
+                        "<path d=\"" + path(moved) + "\" fill=\"currentColor\"/>")),
+                placed.getMinX(), placed.getMaxX(), -1, null);
     }
 
     private static String n(double d) { return String.format(Locale.ROOT, "%.3f", d); }
@@ -305,14 +310,18 @@ public final class MathFont {
                     .createTransformedShape(outline);
         }
         double advance = gv.getGlyphPosition(gv.getNumGlyphs()).getX();
-        if (advance <= 0 && bounds.getWidth() <= 0) return null;
-        return new MathBox(advance, Math.max(0, -bounds.getMinY()), Math.max(0, bounds.getMaxY()),
-                List.of(), List.of(new MathBox.Ink("<path d=\"" + path(outline) + "\" fill=\"currentColor\"/>")));
+        var inkBounds = outline.getBounds2D();
+        if (advance <= 0 && inkBounds.getWidth() <= 0) return null;
+        boolean drawn = inkBounds.getWidth() > 0 || inkBounds.getHeight() > 0;
+        return new MathBox(advance, Math.max(0, -bounds.getMinY()), Math.max(0, bounds.getMaxY()), 0,
+                List.of(), List.of(new MathBox.Ink("<path d=\"" + path(outline) + "\" fill=\"currentColor\"/>")),
+                drawn ? inkBounds.getMinX() : Double.NaN, drawn ? inkBounds.getMaxX() : Double.NaN,
+                -1, null);
     }
 
     private MathBox scale(String text, double factor, RenderStyle style) {
         return glyphs(text, new RenderStyle(style.fontSize() * factor,
-                style.ruleThickness(), style.gap(), style.displayStyle()));
+                style.ruleThickness(), style.gap(), style.displayStyle(), style.cramped()));
     }
 
     private MathBox assemble(Vertical spec, double target, RenderStyle style, double unit) {

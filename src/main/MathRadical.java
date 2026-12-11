@@ -14,7 +14,7 @@ public final class MathRadical extends MathRenderer{
     @Override
     public MathBox exec(String command, Object[] args, RenderStyle style) {
 
-        MathBox body = mathrender.renderBox((String) args[1], style);
+        MathBox body = mathrender.renderBox((String) args[1], style.cramp());
 
         MathBox index = null;
         double lastCharWidth = 0;
@@ -23,7 +23,7 @@ public final class MathRadical extends MathRenderer{
             String text = ((String) args[0]).strip();
             RenderStyle indexStyle = mathrender.script(mathrender.script(mathrender.script(style)));
 
-            indexStyle = new RenderStyle(indexStyle.fontSize()*mathrender.parameter("radicalIndexScale",1), indexStyle.ruleThickness(), indexStyle.gap(), false);
+            indexStyle = new RenderStyle(indexStyle.fontSize()*mathrender.parameter("radicalIndexScale",1), indexStyle.ruleThickness(), indexStyle.gap(), false, indexStyle.cramped());
             index = mathrender.renderBox(text, indexStyle);
 
             if (!index.children().isEmpty()) {
@@ -136,7 +136,8 @@ public final class MathRadical extends MathRenderer{
             actualHeight = Math.max(actualHeight, child.box().height()-child.y());
             actualDepth = Math.max(actualDepth, child.box().depth()+child.y());
         }
-        MathBox box = new MathBox(width, actualHeight, actualDepth, body.axis(), kids, List.of(new MathBox.Ink(svg.toString())));
+        double[] span = MathBox.cover(kids, Math.min(ox + 130 * scale, ox + barX), ox + right);
+        MathBox box = new MathBox(width, actualHeight, actualDepth, body.axis(), kids, List.of(new MathBox.Ink(svg.toString())), span[0], span[1], -1, null);
         return left == 0 ? box : new MathBox(width-left, actualHeight, actualDepth, body.axis(),
                 List.of(new MathBox.Child(box,-left,0)), List.of());
     }

@@ -19,27 +19,23 @@ public final class MathFraction extends MathRenderer{
                     "Unsupported fraction command: " + command);
         };
 
-        RenderStyle childStyle = fractionStyle.displayStyle()
-                ? new RenderStyle(
-                        fractionStyle.fontSize(),
-                        fractionStyle.ruleThickness(),
-                        fractionStyle.gap(),
-                        false)
-                : mathrender.script(fractionStyle);
+        double scale = mathrender.parameter("scriptScale", .72);
+        RenderStyle numerator = fractionStyle.numerator(scale);
+        RenderStyle denominator = fractionStyle.denominator(scale);
 
-        MathBox top = mathrender.renderBox((String) args[0], childStyle);
-        MathBox bottom = mathrender.renderBox((String) args[1], childStyle);
+        MathBox top = mathrender.renderBox((String) args[0], numerator);
+        MathBox bottom = mathrender.renderBox((String) args[1], denominator);
 
         if (command.equals("\\binom") || command.equals("\\choose") || command.equals("\\atopwithdelims")) {
             RenderStyle noRule = new RenderStyle(fractionStyle.fontSize(), 0,
-                    fractionStyle.gap(), fractionStyle.displayStyle());
+                    fractionStyle.gap(), fractionStyle.displayStyle(), fractionStyle.cramped());
             MathBox stack = layout(top, bottom, noRule, false, mathrender);
             String left = command.equals("\\atopwithdelims") ? (String)args[2] : "(";
             String right = command.equals("\\atopwithdelims") ? (String)args[3] : ")";
             return new MathMisc(mathrender).enclose(stack, left, right, fractionStyle);
         }
         if (command.equals("\\atop"))
-            fractionStyle = new RenderStyle(fractionStyle.fontSize(), 0, fractionStyle.gap(), fractionStyle.displayStyle());
+            fractionStyle = new RenderStyle(fractionStyle.fontSize(), 0, fractionStyle.gap(), fractionStyle.displayStyle(), fractionStyle.cramped());
         return layout(top, bottom, fractionStyle, false, mathrender);
     }
     
@@ -60,9 +56,10 @@ public final class MathFraction extends MathRenderer{
                 "<path d=\"M%.3f %.3fH%.3f\" stroke=\"currentColor\" stroke-width=\"%.3f\"/>",
                 0.0, -axis, width, line);
 
-        return new MathBox(width, height, depth, axis,
-                List.of(new MathBox.Child(top, (width - top.width())/2, ty),
-                        new MathBox.Child(bottom, (width - bottom.width())/2, by)),
-                line == 0 ? List.of() : List.of(new MathBox.Ink(rule)));
+        List<MathBox.Child> parts = List.of(new MathBox.Child(top, (width - top.width())/2, ty),
+                new MathBox.Child(bottom, (width - bottom.width())/2, by));
+        double[] span = MathBox.cover(parts, line == 0 ? Double.NaN : 0, line == 0 ? Double.NaN : width);
+        return new MathBox(width, height, depth, axis, parts,
+                line == 0 ? List.of() : List.of(new MathBox.Ink(rule)), span[0], span[1], -1, null);
     }
 }

@@ -3,23 +3,30 @@ import java.util.Locale;
 /** SVG serialization knows only MathBox geometry, never LaTeX. */
 public final class SvgWriter {
     private SvgWriter() { }
+    private static final double REFERENCE_FONT_SIZE = 18.0;
+    private static String em(double d) { return String.format(Locale.ROOT, "%.6fem", d / REFERENCE_FONT_SIZE); }
     private static String n(double d) { return String.format(Locale.ROOT, "%.3f", d); }
     public static String write(MathBox box) { return write(box, false); }
     public static String write(MathBox box, boolean debug) {
         StringBuilder out = new StringBuilder();
         double pad = 0.5; // protect boundary ink from viewport rounding
-        double w = Math.max(1, box.width()+2*pad), h = Math.max(1, box.height()+box.depth()+2*pad);
+        // Logical width places the next atom. The viewport also covers ink
+        // that hangs outside that width, on either side.
+        double left = 0, right = box.width();
+        if (!Double.isNaN(box.inkMinX())) left = Math.min(left, box.inkMinX());
+        if (!Double.isNaN(box.inkMaxX())) right = Math.max(right, box.inkMaxX());
+        double w = Math.max(1, right - left + 2*pad), h = Math.max(1, box.height()+box.depth()+2*pad);
        
         out.append("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ")
         .append(n(w)).append(' ').append(n(h))
-        .append("\" width=\"").append(n(w))
-        .append("\" height=\"").append(n(h))
+        .append("\" width=\"").append(em(w))
+        .append("\" height=\"").append(em(h))
         .append("\" style=\"vertical-align:")
-        .append(n(box.height() + pad - h))
-        .append("px;\">");
+        .append(em(box.height() + pad - h))
+        .append(";\">");
         
         
-        out.append("<g transform=\"translate(").append(n(pad)).append(' ').append(n(box.height()+pad)).append(")\">");
+        out.append("<g transform=\"translate(").append(n(pad - left)).append(' ').append(n(box.height()+pad)).append(")\">");
         append(out, box);
         if (debug) {
             out.append("<g pointer-events=\"none\" fill=\"none\">");

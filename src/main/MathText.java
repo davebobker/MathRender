@@ -113,10 +113,13 @@ public final class MathText extends MathRenderer {
         Map unicode = (Map)font.get("unicode");
         Map glyphs = (Map)font.get("glyphs");
         ArrayList<MathBox.Ink> ink = new ArrayList<>();
-        double width = 0, height = 0, depth = 0;
+        double width = 0, height = 0, depth = 0, inkMin = Double.NaN, inkMax = Double.NaN;
+        int gidOf = -1, points = 0;
         for (int cp : value.codePoints().toArray()) {
+            points++;
             Number gid = (Number)unicode.get(Integer.toString(cp));
             if (gid == null) throw new IllegalArgumentException(String.format("Font %s lacks U+%04X", fontName, cp));
+            gidOf = gid.intValue();
             Map glyph = (Map)glyphs.get(gid.toString());
             if (glyph == null) throw new IllegalArgumentException("Missing glyph " + gid + " in " + fontName);
             List bbox = (List)glyph.get("bbox");
@@ -124,17 +127,24 @@ public final class MathText extends MathRenderer {
             if (outline != null && !outline.isEmpty()) {
                 height = Math.max(height, ((Number)bbox.get(3)).doubleValue()*scale);
                 depth = Math.max(depth, -((Number)bbox.get(1)).doubleValue()*scale);
+                double lo = width + ((Number)bbox.get(0)).doubleValue()*scale;
+                double hi = width + ((Number)bbox.get(2)).doubleValue()*scale;
+                if (Double.isNaN(inkMin)) { inkMin = lo; inkMax = hi; }
+                else { inkMin = Math.min(inkMin, lo); inkMax = Math.max(inkMax, hi); }
                 ink.add(new MathBox.Ink("<path d=\"" + outline + "\" transform=\"translate(" + width + " 0) scale(" + scale + " " + (-scale) + ")\" fill=\"currentColor\"/>"));
             }
             width += ((Number)glyph.get("advance")).doubleValue()*scale;
         }
-        return new MathBox(width, height, depth, mathConstant("axisHeight", style, .25), List.of(), ink);
+        return new MathBox(width, height, depth, mathConstant("axisHeight", style, .25), List.of(), ink, inkMin, inkMax,
+                points == 1 ? gidOf : -1, points == 1 ? fontName : null);
     }
     private Map font(String name) {
         Map f = (Map)((Map)glob.get("fonts")).get(name);
         if (f == null) throw new IllegalArgumentException("Unknown font: " + name);
         return f;
     }
+
+    Map fontData(String name) { return font(name); }
 
     String fontName(String alphabet) {
         Map entry = (Map)((Map)glob.get("alphabets")).get(alphabet);
@@ -172,11 +182,16 @@ public final class MathText extends MathRenderer {
         double scale = style.fontSize() / number(f, "unitsPerEm");
         List b = (List)g.get("bbox");
         String outline = (String)g.get("outline");
-        List<MathBox.Ink> ink = outline == null || outline.isEmpty() ? List.of() :
-            List.of(new MathBox.Ink("<path d=\"" + outline + "\" transform=\"scale(" + scale + " " + (-scale) + ")\" fill=\"currentColor\"/>"));
+        boolean drawn = outline != null && !outline.isEmpty();
+        List<MathBox.Ink> ink = drawn ?
+            List.of(new MathBox.Ink("<path d=\"" + outline + "\" transform=\"scale(" + scale + " " + (-scale) + ")\" fill=\"currentColor\"/>"))
+            : List.of();
         return new MathBox(number(g,"advance") * scale,
             Math.max(0, ((Number)b.get(3)).doubleValue()*scale),
-            Math.max(0, -((Number)b.get(1)).doubleValue()*scale), mathConstant("axisHeight", style, .25), List.of(), ink);
+            Math.max(0, -((Number)b.get(1)).doubleValue()*scale), mathConstant("axisHeight", style, .25), List.of(), ink,
+            drawn ? ((Number)b.get(0)).doubleValue()*scale : Double.NaN,
+            drawn ? ((Number)b.get(2)).doubleValue()*scale : Double.NaN,
+            glyphId, fontName);
     }
 
     private static double number(Map m, String key) {
@@ -293,7 +308,7 @@ public final class MathText extends MathRenderer {
         if (best != null) box = glyph((int)number(best,"glyph"), style);
         double factor = parameter("displayOperatorScale", 1);
         if (factor != 1) {
-            RenderStyle scaled = new RenderStyle(style.fontSize()*factor, style.ruleThickness(), style.gap(), style.displayStyle());
+            RenderStyle scaled = new RenderStyle(style.fontSize()*factor, style.ruleThickness(), style.gap(), style.displayStyle(), style.cramped());
             box = glyph(best == null ? id : (int)number(best,"glyph"), scaled);
         }
         double y = (box.height()-box.depth())/2 - mathConstant("axisHeight",style,.25);

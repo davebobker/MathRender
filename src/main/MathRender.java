@@ -145,7 +145,11 @@ public class MathRender {
                 int saved = pos;
                 String directive = readCommand();
                 if (directive.equals("\\displaystyle") || directive.equals("\\textstyle")) {
-                    style = new RenderStyle(style.fontSize(), style.ruleThickness(), style.gap(), directive.equals("\\displaystyle"));
+                    style = new RenderStyle(style.fontSize(), style.ruleThickness(), style.gap(), directive.equals("\\displaystyle"), style.cramped());
+                    continue;
+                }
+                if (directive.equals("\\bf")) {
+                    alphabet = "\\mathbf";
                     continue;
                 }
                 pos = saved;
@@ -303,7 +307,8 @@ return 0;
                     style.fontSize() * s,
                     style.ruleThickness() * s,
                     style.gap() * s,
-                    style.displayStyle());
+                    style.displayStyle(),
+                    style.cramped());
 
             MathBox box = this.text.glyphs(text, scaled, alphabet);
 
@@ -370,6 +375,14 @@ return 0;
             return box;
         }
 
+        if (symbol == null && entry != null && entry.get("handler") == null) {
+            String type = String.valueOf(entry.get("type"));
+            if ("SYMBOL".equals(type)
+                    || entry.get("unicode") instanceof Number
+                    || entry.get("text") instanceof String
+                    || entry.get("space") instanceof Number)
+                symbol = entry;
+        }
         if (symbol == null)
             throw new IllegalArgumentException(
                     "Unknown command: " + name);
@@ -590,9 +603,9 @@ return 0;
                 throw new IllegalArgumentException("Missing script");
 
             if (c == '^')
-                sup = atom(script(style));
+                sup = atom(style.superscript(parameter("scriptScale", .72)));
             else
-                sub = atom(script(style));
+                sub = atom(style.subscript(parameter("scriptScale", .72)));
         }
 
         atomType = baseType;
@@ -611,6 +624,7 @@ return 0;
         boolean savedIsScript = isScript;
         boolean savedLimits = operatorLimits;
         boolean savedIntegral = integral;
+        String savedAlphabet = alphabet;
 
         try {
             this.expression = expression;
@@ -626,6 +640,7 @@ return 0;
             isScript = savedIsScript;
             operatorLimits = savedLimits;
             integral = savedIntegral;
+            alphabet = savedAlphabet;
         }
     }
     public boolean isKnownCommand(String name) {
